@@ -67,16 +67,14 @@ bool Receiver::poll(const RadioProfile& profile, ReceivedPacket& packet, bool al
     if (valid) {
         packet.rssi = radio.getRSSI();
         packet.snr = radio.getSNR();
-        packet.length = 0;
+        packet.length = radio.getPacketLength();
         packet.authorized = false;
         const size_t prefixLength = allowPayloadRead ? authorizedPrefixLength(profile) : 0;
-        if (prefixLength) {
-            packet.length = radio.getPacketLength();
-            if (packet.length && packet.length <= sizeof(packet.payload)) {
-                valid = radio.readData(packet.payload, packet.length) == RADIOLIB_ERR_NONE;
-                packet.authorized = valid && packet.length >= prefixLength &&
-                    memcmp(packet.payload, profile.authorizedPrefix.bytes, prefixLength) == 0;
-            }
+        if (prefixLength && packet.length >= prefixLength && packet.length <= sizeof(packet.payload)) {
+            const int16_t result = radio.readData(packet.payload, packet.length);
+            valid = result != RADIOLIB_ERR_CRC_MISMATCH;
+            packet.authorized = result == RADIOLIB_ERR_NONE &&
+                memcmp(packet.payload, profile.authorizedPrefix.bytes, prefixLength) == 0;
         }
     }
 

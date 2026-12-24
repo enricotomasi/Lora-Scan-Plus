@@ -48,13 +48,13 @@ constexpr int16_t SpectrumMaxDbm = -50;
 
 constexpr uint32_t DisplayFrameMs = 120;
 constexpr uint32_t OledTimeoutMs = 60000;  // 0 mantiene il display acceso.
-constexpr uint32_t PacketLedMs = 70;
+constexpr uint32_t PacketLedMs = 500;
+constexpr uint32_t PacketWakeMs = 10000;
 constexpr uint32_t BatteryIntervalMs = 10000;
 constexpr uint32_t BatterySettleMs = 12;
 constexpr uint16_t BatteryEmptyMv = 3300;
 constexpr uint16_t BatteryFullMv = 4200;
 
-constexpr uint32_t CsvFlushMs = 1500;
 constexpr size_t CsvReserveBytes = 16 * 1024;
 constexpr char ApSsid[] = "LoRaScanPlus";
 constexpr char ApPassword[] = "password.001";

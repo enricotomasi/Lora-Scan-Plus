@@ -17,26 +17,6 @@ constexpr char VfsCsvPath[] = "/littlefs/acquisizioni.csv";
 constexpr char Hex[] = "0123456789ABCDEF";
 constexpr size_t MaxRowBytes = 720;
 
-bool blankPartition(const esp_partition_t* partition) {
-    uint8_t bytes[1024];
-    for (size_t offset = 0; offset < partition->size; offset += sizeof(bytes)) {
-        const size_t count = min(sizeof(bytes), size_t(partition->size) - offset);
-        const esp_err_t error = esp_partition_read(partition, offset, bytes, count);
-        if (error != ESP_OK) {
-            Serial.printf("[LittleFS] Lettura flash fallita a 0x%06X: %s (%d)\n",
-                          unsigned(partition->address + offset), esp_err_to_name(error), int(error));
-            return false;
-        }
-        for (size_t i = 0; i < count; ++i) {
-            if (bytes[i] != 0xFF) {
-                Serial.printf("[LittleFS] Partizione non vergine a 0x%06X. Dati preservati.\n",
-                              unsigned(partition->address + offset + i));
-                return false;
-            }
-        }
-    }
-    return true;
-}
 }
 
 const char CaptureLog::Header[] =
@@ -65,17 +45,8 @@ void CaptureLog::begin() {
     Serial.println("[LittleFS] Tentativo di montaggio (formattazione su errore disabilitata).");
     mounted_ = LittleFS.begin(false, MountPath, 4, Partition);
     if (!mounted_) {
-        Serial.println("[LittleFS] Montaggio fallito. Verifica se l'intera partizione e' vergine.");
-        if (!blankPartition(partition)) return;
-        Serial.println("[LittleFS] Partizione interamente a 0xFF. Prima inizializzazione.");
-        const esp_err_t error = esp_littlefs_format_partition(partition);
-        Serial.printf("[LittleFS] Inizializzazione: %s (%d)\n", esp_err_to_name(error), int(error));
-        if (error != ESP_OK) return;
-        mounted_ = LittleFS.begin(false, MountPath, 4, Partition);
-        if (!mounted_) {
-            Serial.println("[LittleFS] Montaggio fallito anche dopo l'inizializzazione.");
-            return;
-        }
+        Serial.println("[LittleFS] Montaggio fallito. Partizione preservata.");
+        return;
     }
 
     state_ = StorageState::Ready;
@@ -87,7 +58,7 @@ void CaptureLog::begin() {
     if (stat(VfsCsvPath, &csvInfo) != 0) {
         const int error = errno;
         if (error == ENOENT) {
-            Serial.println("[LittleFS] CSV assente. Verra' creato alla prima acquisizione autorizzata.");
+            Serial.println("[LittleFS] CSV assente. Verra' creato alla prima ricezione valida.");
         } else {
             Serial.printf("[LittleFS] Accesso a %s fallito: errno=%d\n", CsvPath, error);
             state_ = StorageState::Error;
@@ -151,11 +122,14 @@ void CaptureLog::refreshSpace() {
     else state_ = StorageState::Ready;
 }
 
-void CaptureLog::append(uint64_t uptimeMs, uint32_t bootId, uint32_t session,
+bool CaptureLog::append(uint64_t uptimeMs, uint32_t bootId, uint32_t session,
                         const RadioProfile& profile, const ReceivedPacket& packet) {
-    if (state_ != StorageState::Ready || !packet.authorized) return;
+    if (state_ != StorageState::Ready) return false;
 
-    char row[MaxRowBytes];
+    char record[sizeof(Header) - 1 + MaxRowBytes];
+    const size_t headerLength = csvBytes_ ? 0 : sizeof(Header) - 1;
+    if (headerLength) memcpy(record, Header, headerLength);
+    char* row = record + headerLength;
     // Il nome del profilo proviene dalla tabella locale. Raddoppia le virgolette
     // e normalizza gli a capo per mantenere una riga fisica per acquisizione.
     char name[64];
@@ -165,78 +139,54 @@ void CaptureLog::append(uint64_t uptimeMs, uint32_t bootId, uint32_t session,
         name[end++] = (*c == '\r' || *c == '\n') ? ' ' : *c;
     }
     name[end] = '\0';
-    const int prefix = snprintf(row, sizeof(row),
+    const int prefix = snprintf(row, MaxRowBytes,
         "%08lX-%lu,%llu,\"%s\",%.3f,%.2f,%u,4/%u,0x%02X,%u,%.1f,%.2f,%u,",
         static_cast<unsigned long>(bootId), static_cast<unsigned long>(session),
         static_cast<unsigned long long>(uptimeMs), name, profile.frequencyMHz,
         profile.bandwidthKHz, unsigned(profile.spreadingFactor), unsigned(profile.codingRate),
         unsigned(profile.syncWord), unsigned(profile.preamble), packet.rssi, packet.snr,
         unsigned(packet.length));
-    if (prefix < 0 || size_t(prefix) + 2 * packet.length + 1 > sizeof(row)) {
+    const size_t payloadBytes = packet.authorized ? packet.length : 0;
+    if (prefix < 0 || payloadBytes > sizeof(packet.payload) ||
+        size_t(prefix) + 2 * payloadBytes + 1 > MaxRowBytes) {
         Serial.println("[LittleFS] Riga CSV oltre il limite del buffer.");
         state_ = StorageState::Error;
-        return;
+        return false;
     }
     size_t length = prefix;
-    for (size_t i = 0; i < packet.length; ++i) {
+    for (size_t i = 0; i < payloadBytes; ++i) {
         const uint8_t byte = packet.payload[i];
         row[length++] = Hex[byte >> 4];
         row[length++] = Hex[byte & 0x0F];
     }
     row[length++] = '\n';
 
-    if (pendingBytes_ + length > sizeof(pending_)) flush();
-    if (state_ != StorageState::Ready) return;
-    if (!pendingRows_) firstPendingAt_ = millis();
-    if (!csvBytes_ && !pendingBytes_) {
-        pendingBytes_ = sizeof(Header) - 1;
-        memcpy(pending_, Header, pendingBytes_);
+    // Una sola append per pacchetto, intestazione inclusa al primo salvataggio.
+    const size_t bytes = headerLength + length;
+    if (total_ - used_ < Config::CsvReserveBytes + bytes) {
+        state_ = StorageState::Full;
+        return false;
     }
-    memcpy(pending_ + pendingBytes_, row, length);
-    pendingBytes_ += length;
-    ++pendingRows_;
-}
-
-void CaptureLog::tick(uint32_t now) {
-    if (pendingRows_ && now - firstPendingAt_ >= Config::CsvFlushMs) flush();
-}
-
-void CaptureLog::flush() {
-    if (!pendingBytes_) return;
-    if (state_ == StorageState::Ready) {
-        if (total_ - used_ < Config::CsvReserveBytes + pendingBytes_) {
-            state_ = StorageState::Full;
-        } else {
-            const int fd = open(VfsCsvPath, O_WRONLY | O_CREAT | O_APPEND, 0666);
-            bool committed = false;
-            if (fd >= 0) {
-                const ssize_t written = write(fd, pending_, pendingBytes_);
-                if (written != ssize_t(pendingBytes_)) {
-                    Serial.printf("[LittleFS] Scrittura CSV incompleta: %d di %u byte, errno=%d.\n",
-                                  int(written), unsigned(pendingBytes_), written < 0 ? errno : 0);
-                } else if (fsync(fd) != 0) {
-                    Serial.printf("[LittleFS] Sincronizzazione CSV fallita: errno=%d.\n", errno);
-                } else {
-                    committed = true;
-                }
-                if (close(fd) != 0) {
-                    Serial.printf("[LittleFS] Chiusura CSV fallita: errno=%d.\n", errno);
-                    committed = false;
-                }
-            } else {
-                Serial.printf("[LittleFS] Apertura CSV in append fallita: errno=%d.\n", errno);
-            }
-            if (committed) {
-                csvBytes_ += pendingBytes_;
-                saved_ += pendingRows_;
-            } else {
-                state_ = StorageState::Error;
-            }
-            refreshSpace();
-        }
+    const int fd = open(VfsCsvPath, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd < 0) {
+        Serial.printf("[LittleFS] Apertura CSV fallita: errno=%d.\n", errno);
+        state_ = StorageState::Error;
+        return false;
     }
-    pendingBytes_ = 0;
-    pendingRows_ = 0;
+    const ssize_t written = write(fd, record, bytes);
+    const bool synced = written == ssize_t(bytes) && fsync(fd) == 0;
+    const int error = synced ? 0 : errno;
+    if (close(fd) != 0 || !synced) {
+        Serial.printf("[LittleFS] Salvataggio fallito: %d/%u byte, errno=%d.\n",
+                      int(written), unsigned(bytes), synced ? errno : error);
+        state_ = StorageState::Error;
+        return false;
+    }
+    csvBytes_ += bytes;
+    ++saved_;
+    refreshSpace();
+    Serial.printf("[LittleFS] Righe CSV salvate: %lu\n", static_cast<unsigned long>(saved_));
+    return true;
 }
 
 bool CaptureLog::erase() {

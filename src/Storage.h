@@ -8,10 +8,8 @@ enum class StorageState { Ready, Full, Error };
 class CaptureLog {
 public:
     void begin();
-    void append(uint64_t uptimeMs, uint32_t bootId, uint32_t session,
+    bool append(uint64_t uptimeMs, uint32_t bootId, uint32_t session,
                 const RadioProfile& profile, const ReceivedPacket& packet);
-    void tick(uint32_t now);
-    void flush();
     bool erase();
     File openCsv() const;
     size_t csvBytes() const { return csvBytes_; }
@@ -30,8 +28,4 @@ private:
     size_t csvBytes_ = 0;
     size_t used_ = 0;
     size_t total_ = 0;
-    char pending_[2048];
-    size_t pendingBytes_ = 0;
-    uint32_t pendingRows_ = 0;
-    uint32_t firstPendingAt_ = 0;
 };

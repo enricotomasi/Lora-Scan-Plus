@@ -21,7 +21,7 @@ struct RadioProfile {
 // Nomi brevi per OLED. Frequenza centrale dello slot EU_868 da 250 kHz.
 // LoRaWAN: solo uplink DR5 (SF7), sui tre canali di base.
 // Campo finale: prefisso binario distintivo dei payload di una prova autorizzata.
-// {} = sole misure. Impostare {arrayDiByte, sizeof(arrayDiByte)}, almeno 8 byte,
+// {} = metadati CSV senza payload. Impostare {arrayDiByte, sizeof(arrayDiByte)}, almeno 8 byte,
 // su un profilo riservato alla prova. Un prefisso condiviso non identifica la rete.
 constexpr RadioProfile Profiles[] = {
     {"Mesh LongFast", 869.525f, 250.0f, 11, 5, 0x2B, 16, {}},

@@ -37,6 +37,7 @@ uint32_t radioAttemptAt = 0;
 uint32_t bootId = 0;
 uint32_t sessionId = 0;
 uint32_t packets = 0;
+uint32_t savedInSession = 0;
 uint32_t sessionAt = 0;
 float lastRssi = 0;
 float lastSnr = 0;
@@ -58,6 +59,7 @@ int16_t binPeak = NoRssi;
 void startSession() {
     ++sessionId;
     packets = 0;
+    savedInSession = 0;
     sessionAt = millis();
 }
 
@@ -89,7 +91,6 @@ void nextPage() {
             startSession();
         } else {
             receiver.stop();
-            logFile.flush();
             page = Page::Auto;
         }
         break;
@@ -132,7 +133,6 @@ void toggle() {
             startSession();
         } else {
             receiver.stop();
-            logFile.flush();
         }
         break;
     case Page::Spectrum:
@@ -149,7 +149,6 @@ void toggle() {
     case Page::Export:
         if (web.ownsStorage()) web.stop();
         else {
-            logFile.flush();
             web.start();
         }
         break;
@@ -176,8 +175,13 @@ void pollPackets(uint32_t now) {
         lastRssi = packet.rssi;
         lastSnr = packet.snr;
         if (page == Page::Profiles && manual == Manual::Scanning) manual = Manual::Locked;
-        if (packet.authorized) {
-            logFile.append(esp_timer_get_time() / 1000ULL, bootId, sessionId, profile, packet);
+        if (oledSleeping) {
+            screen.setSleeping(false);
+            oledSleeping = false;
+            renderedAt = now - Config::DisplayFrameMs;
+        }
+        if (maySave && logFile.append(esp_timer_get_time() / 1000ULL, bootId, sessionId, profile, packet)) {
+            ++savedInSession;
         }
     }
 
@@ -225,7 +229,7 @@ const char* memoryStatus() {
     if (web.ownsStorage()) return "ARCH. ATTESA";
     if (logFile.state() == StorageState::Full) return "MEM PIENA";
     if (logFile.state() == StorageState::Error) return "ERR MEMORIA";
-    return authorizedPrefixLength(Profiles[profileIndex]) ? "CSV PRONTO" : "SOLO MISURE";
+    return "CSV PRONTO";
 }
 
 void drawReceiver(uint32_t now) {
@@ -243,11 +247,13 @@ void drawReceiver(uint32_t now) {
         hint = "Tieni premuto: riprendi";
     }
     screen.startFrame(title, battery.percent());
-    screen.line(1, profile.name);
     char line[32];
-    snprintf(line, sizeof(line), "%.3f MHz", profile.frequencyMHz);
+    const char* name = strncmp(profile.name, "Mesh ", 5) == 0 ? profile.name + 5 : profile.name;
+    snprintf(line, sizeof(line), "%.14s %.3fMHz", name, profile.frequencyMHz);
+    screen.line(1, line);
+    snprintf(line, sizeof(line), "Rilevati: %lu", static_cast<unsigned long>(packets));
     screen.line(2, line);
-    snprintf(line, sizeof(line), "Pacchetti: %lu", static_cast<unsigned long>(packets));
+    snprintf(line, sizeof(line), "Salvati: %lu", static_cast<unsigned long>(savedInSession));
     screen.line(3, line);
     if (receiver.error()) {
         snprintf(line, sizeof(line), "Errore radio %d", int(receiver.error()));
@@ -385,10 +391,11 @@ void loop() {
     }
     if (page == Page::Profiles || autoRunning) pollPackets(now);
     if (spectrumRunning) pollSpectrum(now);
-    if (!web.ownsStorage()) logFile.tick(millis());
     battery.tick(now);
 
-    if (!oledSleeping && Config::OledTimeoutMs && now - lastPressAt >= Config::OledTimeoutMs) {
+    const bool packetAwake = packets && now - lastPacketAt < Config::PacketWakeMs;
+    if (!oledSleeping && !packetAwake && Config::OledTimeoutMs &&
+        now - lastPressAt >= Config::OledTimeoutMs) {
         screen.setSleeping(true);
         oledSleeping = true;
         Serial.println("[OLED] Display spento per inattivita'.");
