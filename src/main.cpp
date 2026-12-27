@@ -3,6 +3,7 @@
 
 #include "Button.h"
 #include "Display.h"
+#include "ElapsedTime.h"
 #include "Version.h"
 #include "Export.h"
 #include "Profiles.h"
@@ -41,7 +42,7 @@ uint32_t sessionId = 0;
 uint32_t packets = 0;
 uint32_t suspicious = 0;
 uint32_t savedInSession = 0;
-uint32_t sessionAt = 0;
+int64_t sessionStartedUs = 0;
 float lastRssi = 0;
 float lastSnr = 0;
 uint32_t renderedAt = 0;
@@ -64,7 +65,7 @@ void startSession() {
     packets = 0;
     suspicious = 0;
     savedInSession = 0;
-    sessionAt = millis();
+    sessionStartedUs = esp_timer_get_time();
 }
 
 void tuneProfile(size_t index) {
@@ -241,7 +242,7 @@ const char* memoryStatus() {
     return "CSV PRONTO";
 }
 
-void drawReceiver(uint32_t now) {
+void drawReceiver() {
     const RadioProfile& profile = Profiles[profileIndex];
     const char* title = "ASCOLTO";
     const char* hint = "Tieni premuto: scansiona";
@@ -273,13 +274,14 @@ void drawReceiver(uint32_t now) {
         strcpy(line, "RSSI --   SNR --");
     }
     screen.line(4, line);
-    snprintf(line, sizeof(line), "%lus  %s", static_cast<unsigned long>((now - sessionAt) / 1000),
-             memoryStatus());
+    char elapsed[16];
+    formatElapsedTime(elapsed, sizeof(elapsed), (esp_timer_get_time() - sessionStartedUs) / 1000000ULL);
+    snprintf(line, sizeof(line), "%s  %s", elapsed, memoryStatus());
     screen.line(5, line);
     screen.line(6, hint);
 }
 
-void draw(uint32_t now) {
+void draw() {
     if (scanNoticeVisible) {
         screen.startFrame(manual == Manual::Locked && page == Page::Profiles
                           ? "CATTURA IN CORSO" : "SCANSIONE IN CORSO", battery.percent());
@@ -291,10 +293,10 @@ void draw(uint32_t now) {
 
     switch (page) {
     case Page::Profiles:
-        drawReceiver(now);
+        drawReceiver();
         break;
     case Page::Auto:
-        if (autoRunning) drawReceiver(now);
+        if (autoRunning) drawReceiver();
         else {
             screen.startFrame("AUTO", battery.percent());
             screen.line(2, "Acquisizione in attesa");
@@ -365,7 +367,7 @@ void setup() {
     tuneProfile(0);
     startSession();
     lastPressAt = renderedAt = millis();
-    draw(renderedAt);
+    draw();
 }
 
 void loop() {
@@ -379,7 +381,7 @@ void loop() {
             screen.setSleeping(false);
             oledSleeping = false;
             renderedAt = millis();
-            draw(renderedAt);
+            draw();
             Serial.printf("[OLED] PRG: schermo riattivato, frame inviato in %lu ms.\n",
                           static_cast<unsigned long>(millis() - buttonNow));
         }
@@ -420,7 +422,7 @@ void loop() {
     if (!oledSleeping && (press == Press::Short || press == Press::Long ||
                           now - renderedAt >= Config::DisplayFrameMs)) {
         renderedAt = now;
-        draw(now);
+        draw();
     }
     delay(1);
 }

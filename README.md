@@ -14,7 +14,7 @@
 
 LoRaScanPlus is an experimental firmware project for exploring radio activity in the European 868 MHz band using an ESP32-S3 board with an SX1262 radio. The idea is simple: take the board with you, observe radio activity, collect your own or authorized test packets, and export the results for analysis on a computer. No phone, router or Internet connection is needed while scanning.
 
-**Status:** v0.2.0, experimental firmware. The prototype has been built and tested on the Heltec board; field validation is ongoing. The installed firmware version appears on the OLED at every power-on or reset.
+**Status:** v0.2.1, experimental firmware. The prototype has been built and tested on the Heltec board; field validation is ongoing. The installed firmware version appears on the OLED at every power-on or reset.
 
 ### Hardware and tools
 
@@ -31,7 +31,7 @@ No additional hardware is required for the planned firmware.
 - **Scan and lock:** cycle through profiles and remain on the first one where a valid packet is received.
 - **Intelligent AUTO:** continuously explore profiles, stay longer where traffic is detected and periodically check the others.
 - **Radio activity monitor:** an OLED bar graph of sequential RSSI measurements across 863–870 MHz.
-- **On-device status:** current profile, frequency, packet count, last RSSI and SNR, listening time, storage and battery percentage.
+- **On-device status:** current profile, frequency, packet count, last RSSI and SNR, listening time (e.g. `42s`, `5m 12s`, `2h 15m`, `3g 4h`; `g` = days), storage and battery percentage.
 - **Persistent captures:** CSV files stored in internal flash using LittleFS, with approximately 1 MB targeted for acquisition data.
 - **Offline export:** a temporary local Wi-Fi access point and a simple web page for downloading or explicitly clearing saved captures.
 
@@ -100,7 +100,7 @@ Use packet recording only with your own networks or authorized tests; for other 
 
 LoRaScanPlus è un firmware sperimentale per Heltec WiFi LoRa 32 V3. Nasce per capire cosa succede nella banda europea degli 868 MHz, confrontare i profili radio e analizzare sul PC i pacchetti delle proprie reti o di prove autorizzate, senza aggiungere hardware e senza usare Internet durante le acquisizioni.
 
-**Stato:** versione 0.2.0, firmware sperimentale. Il prototipo è stato compilato e provato sulla scheda Heltec; le prove sul campo continuano. La versione installata appare sul display a ogni accensione o riavvio.
+**Stato:** versione 0.2.1, firmware sperimentale. Il prototipo è stato compilato e provato sulla scheda Heltec; le prove sul campo continuano. La versione installata appare sul display a ogni accensione o riavvio.
 
 ### Hardware
 
@@ -114,7 +114,7 @@ LoRaScanPlus è un firmware sperimentale per Heltec WiFi LoRa 32 V3. Nasce per c
 - Scansione con aggancio automatico al primo profilo sul quale viene ricevuto un pacchetto valido.
 - Modalità **AUTO** continua: ascolto minimo 15 secondi, cambio dopo 60 secondi di inattività e permanenza massima 180 secondi, con adattamento in base al traffico osservato.
 - Monitor di attività radio con barrette RSSI nella banda 863–870 MHz.
-- Display con frequenza, profilo, pacchetti, RSSI, SNR, stato memoria, tempo di ascolto e percentuale batteria.
+- Display con frequenza, profilo, pacchetti, RSSI, SNR, stato memoria, tempo di ascolto con unità automatiche (es. `42s`, `5m 12s`, `2h 15m`, `3g 4h`) e percentuale batteria.
 - Acquisizioni persistenti in formato CSV su LittleFS (circa 1 MB previsto).
 - Esportazione tramite Wi-Fi locale, senza router, e cancellazione con conferma esplicita.
 
