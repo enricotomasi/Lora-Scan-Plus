@@ -2,6 +2,12 @@
 
 **A pocket-sized LoRa radio explorer for the Heltec WiFi LoRa 32 V3.**
 
+<p align="center">
+  <img src="docs/lorascanplus-prototype.jpg" width="720" alt="LoRaScanPlus prototype running AUTO scan on a Heltec WiFi LoRa 32 V3">
+</p>
+
+*LoRaScanPlus in action / LoRaScanPlus in funzione.*
+
 [English](#english) · [Italiano](#italiano)
 
 ## English
@@ -59,7 +65,7 @@ The firmware can adapt its listening schedule to previous activity, while ensuri
 1. Navigate to **Esportazione** and hold PRG to enable the temporary Wi-Fi network.
 2. Connect your computer or phone to:
    - **SSID:** `LoRaScanPlus`
-   - **Password:** `LoRaScan2026`
+   - **Password:** The password configured for the device's access point.
 3. Open [http://192.168.4.1](http://192.168.4.1) in a browser. The board provides local IP addresses via DHCP.
 4. Choose **Scarica CSV** to download the captures.
 5. After checking the file, use **Cancella acquisizioni** if you want to free the capture storage. Confirm explicitly before erasing.
@@ -123,7 +129,7 @@ Ciclo: profili manuali → AUTO → Analizzatore → Esportazione → primo prof
 
 ### Scaricare i dati
 
-Apri **Esportazione**, tieni premuto PRG e collegati alla rete Wi-Fi `LoRaScanPlus` (password `LoRaScan2026`). Apri [192.168.4.1](http://192.168.4.1) nel browser e scegli **Scarica CSV**. La scheda assegna l'indirizzo IP automaticamente tramite DHCP.
+Apri **Esportazione**, tieni premuto PRG e collegati alla rete Wi-Fi `LoRaScanPlus` utilizzando la password configurata per l'access point del dispositivo. Apri [192.168.4.1](http://192.168.4.1) nel browser e scegli **Scarica CSV**. La scheda assegna l'indirizzo IP automaticamente tramite DHCP.
 
 Il CSV prevede parametri radio, potenza del segnale, rapporto segnale/rumore, lunghezza e payload esadecimale dei pacchetti autorizzati, oltre all'identificativo della sessione e al tempo relativo dall'avvio. I dati restano memorizzati dopo il riavvio; a memoria piena non vengono sovrascritti. **Cancella acquisizioni** permette di liberare lo spazio dopo aver scaricato i dati, con conferma. Il Wi-Fi viene spento quando si esce dalla modalità.
 
