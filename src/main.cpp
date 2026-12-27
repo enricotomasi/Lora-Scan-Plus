@@ -31,12 +31,14 @@ size_t profileIndex = 0;
 uint8_t activityScore[ProfileCount]{};
 uint32_t visitAt = 0;
 uint32_t lastPacketAt = 0;
+uint32_t lastDetectionAt = 0;
 uint32_t explorationMs = 0;
 uint32_t radioAttemptAt = 0;
 
 uint32_t bootId = 0;
 uint32_t sessionId = 0;
 uint32_t packets = 0;
+uint32_t suspicious = 0;
 uint32_t savedInSession = 0;
 uint32_t sessionAt = 0;
 float lastRssi = 0;
@@ -59,6 +61,7 @@ int16_t binPeak = NoRssi;
 void startSession() {
     ++sessionId;
     packets = 0;
+    suspicious = 0;
     savedInSession = 0;
     sessionAt = millis();
 }
@@ -170,11 +173,16 @@ void pollPackets(uint32_t now) {
         if (!packetLedOn) digitalWrite(Board::PacketLed, HIGH);
         packetLedOn = true;
         packetLedAt = now;
-        lastPacketAt = now;
-        visitHasPackets = true;
+        lastDetectionAt = now;
+        if (packet.valid()) {
+            lastPacketAt = now;
+            visitHasPackets = true;
+            if (page == Page::Profiles && manual == Manual::Scanning) manual = Manual::Locked;
+        } else {
+            ++suspicious;
+        }
         lastRssi = packet.rssi;
         lastSnr = packet.snr;
-        if (page == Page::Profiles && manual == Manual::Scanning) manual = Manual::Locked;
         if (oledSleeping) {
             screen.setSleeping(false);
             oledSleeping = false;
@@ -251,13 +259,14 @@ void drawReceiver(uint32_t now) {
     const char* name = strncmp(profile.name, "Mesh ", 5) == 0 ? profile.name + 5 : profile.name;
     snprintf(line, sizeof(line), "%.14s %.3fMHz", name, profile.frequencyMHz);
     screen.line(1, line);
-    snprintf(line, sizeof(line), "Rilevati: %lu", static_cast<unsigned long>(packets));
+    snprintf(line, sizeof(line), "Ril:%lu Dub:%lu", static_cast<unsigned long>(packets),
+             static_cast<unsigned long>(suspicious));
     screen.line(2, line);
     snprintf(line, sizeof(line), "Salvati: %lu", static_cast<unsigned long>(savedInSession));
     screen.line(3, line);
     if (receiver.error()) {
         snprintf(line, sizeof(line), "Errore radio %d", int(receiver.error()));
-    } else if (packets) {
+    } else if (packets && std::isfinite(lastRssi) && std::isfinite(lastSnr)) {
         snprintf(line, sizeof(line), "%.1f dBm  SNR %.1f dB", lastRssi, lastSnr);
     } else {
         strcpy(line, "RSSI --   SNR --");
@@ -393,7 +402,7 @@ void loop() {
     if (spectrumRunning) pollSpectrum(now);
     battery.tick(now);
 
-    const bool packetAwake = packets && now - lastPacketAt < Config::PacketWakeMs;
+    const bool packetAwake = packets && now - lastDetectionAt < Config::PacketWakeMs;
     if (!oledSleeping && !packetAwake && Config::OledTimeoutMs &&
         now - lastPressAt >= Config::OledTimeoutMs) {
         screen.setSleeping(true);

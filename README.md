@@ -73,6 +73,10 @@ The firmware can adapt its listening schedule to previous activity, while ensuri
 
 The CSV is intended to include session ID, elapsed time since boot, radio profile and parameters, RSSI (dBm), SNR (dB), packet length and the exact received payload as hexadecimal for authorized captures. Relative timestamps are not absolute dates. When storage is full, the firmware should continue monitoring but stop storing new records without overwriting existing ones.
 
+### RX diagnostics
+
+The CSV now records the RX result, interrupt flags, SPI return codes, buffer length and offset, and the result of a single retry when the first buffer read fails or returns zero. An unattempted or unsuccessful measurement is left blank. A zero-length, recovered-length or errored RX event is saved as suspicious, but does not stop scanning or cause AUTO to favour that profile. On the OLED, **Ril** is the number of detected events, **Dub** the suspicious subset and **Salvati** the number of rows saved. No application payload is read or saved unless the existing authorized-test configuration permits it. An old CSV remains downloadable; explicitly clear it after exporting to start recording with the new header.
+
 ### Build and upload
 
 Open the project folder in PlatformIO. Check the board/environment in `platformio.ini`, connect the Heltec by USB, and use **Build** followed by **Upload**. With the PlatformIO CLI installed:
@@ -132,6 +136,10 @@ Ciclo: profili manuali → AUTO → Analizzatore → Esportazione → primo prof
 Apri **Esportazione**, tieni premuto PRG e collegati alla rete Wi-Fi `LoRaScanPlus` utilizzando la password configurata per l'access point del dispositivo. Apri [192.168.4.1](http://192.168.4.1) nel browser e scegli **Scarica CSV**. La scheda assegna l'indirizzo IP automaticamente tramite DHCP.
 
 Il CSV prevede parametri radio, potenza del segnale, rapporto segnale/rumore, lunghezza e payload esadecimale dei pacchetti autorizzati, oltre all'identificativo della sessione e al tempo relativo dall'avvio. I dati restano memorizzati dopo il riavvio; a memoria piena non vengono sovrascritti. **Cancella acquisizioni** permette di liberare lo spazio dopo aver scaricato i dati, con conferma. Il Wi-Fi viene spento quando si esce dalla modalità.
+
+### Diagnostica RX
+
+Il CSV registra ora esito, flag IRQ, codici di ritorno SPI, lunghezza e puntatore del buffer, oltre all'esito di un solo nuovo tentativo in caso di errore o lunghezza zero. Le misure non eseguite o fallite rimangono vuote. Gli eventi con lunghezza zero, recuperata o con errori vengono salvati come dubbi, senza bloccare la scansione o alterare le priorità della modalità AUTO. Sul display **Ril** indica tutti gli eventi rilevati, **Dub** quelli dubbi e **Salvati** le righe salvate. Il payload resta vuoto al di fuori delle prove autorizzate. Un CSV precedente resta scaricabile; dopo l'esportazione cancellalo esplicitamente per iniziare le acquisizioni con la nuova intestazione.
 
 ### Compilazione e caricamento
 

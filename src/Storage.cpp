@@ -15,13 +15,23 @@ constexpr char MountPath[] = "/littlefs";
 constexpr char CsvPath[] = "/acquisizioni.csv";
 constexpr char VfsCsvPath[] = "/littlefs/acquisizioni.csv";
 constexpr char Hex[] = "0123456789ABCDEF";
-constexpr size_t MaxRowBytes = 720;
+constexpr size_t MaxRowBytes = 900;
+constexpr char LegacyHeader[] =
+    "sessione,tempo_ms,profilo,frequenza_mhz,bw_khz,sf,cr,sync_word,preambolo,"
+    "rssi_dbm,snr_db,lunghezza,payload_hex\n";
+
+// Un campo non misurato resta vuoto, anziche' sembrare una lettura zero.
+void optionalNumber(char* out, size_t capacity, bool present, int value) {
+    if (present) snprintf(out, capacity, "%d", value);
+    else out[0] = '\0';
+}
 
 }
 
 const char CaptureLog::Header[] =
     "sessione,tempo_ms,profilo,frequenza_mhz,bw_khz,sf,cr,sync_word,preambolo,"
-    "rssi_dbm,snr_db,lunghezza,payload_hex\n";
+    "rssi_dbm,snr_db,lunghezza,esito,irq_hex,spi_irq,spi_buffer,lunghezza_prima,"
+    "offset_primo,spi_retry,lunghezza_retry,offset_retry,spi_payload,payload_hex\n";
 
 void CaptureLog::begin() {
     Serial.printf("[LittleFS] Flash=%u byte. Atteso %s a 0x%06X, %u byte, mount=%s\n",
@@ -58,7 +68,7 @@ void CaptureLog::begin() {
     if (stat(VfsCsvPath, &csvInfo) != 0) {
         const int error = errno;
         if (error == ENOENT) {
-            Serial.println("[LittleFS] CSV assente. Verra' creato alla prima ricezione valida.");
+            Serial.println("[LittleFS] CSV assente. Verra' creato al primo evento RX registrato.");
         } else {
             Serial.printf("[LittleFS] Accesso a %s fallito: errno=%d\n", CsvPath, error);
             state_ = StorageState::Error;
@@ -80,13 +90,24 @@ void CaptureLog::begin() {
 
     char header[sizeof(Header) - 1];
     const size_t headerBytes = file.read(reinterpret_cast<uint8_t*>(header), sizeof(header));
-    if (headerBytes != sizeof(header) || memcmp(header, Header, sizeof(header)) != 0) {
+    if (headerBytes == sizeof(header) && memcmp(header, Header, sizeof(header)) == 0) {
+        csvBytes_ = sizeof(header);
+    } else if (headerBytes >= sizeof(LegacyHeader) - 1 &&
+               memcmp(header, LegacyHeader, sizeof(LegacyHeader) - 1) == 0) {
+        // Mantieni esportabile il vecchio CSV ma non mescolare schemi differenti.
+        csvBytes_ = sizeof(LegacyHeader) - 1;
+        state_ = StorageState::Error;
+        Serial.println("[LittleFS] CSV precedente: scaricalo e cancellalo esplicitamente per iniziare la nuova diagnostica.");
+    } else {
         Serial.printf("[LittleFS] Intestazione CSV illeggibile o incompatibile. Letti=%u, attesi=%u.\n",
                       unsigned(headerBytes), unsigned(sizeof(header)));
         state_ = StorageState::Error;
         return;
     }
-    csvBytes_ = sizeof(header);
+    if (!file.seek(csvBytes_)) {
+        state_ = StorageState::Error;
+        return;
+    }
     size_t offset = csvBytes_;
     uint8_t block[512];
     while (offset < fileSize) {
@@ -139,14 +160,28 @@ bool CaptureLog::append(uint64_t uptimeMs, uint32_t bootId, uint32_t session,
         name[end++] = (*c == '\r' || *c == '\n') ? ' ' : *c;
     }
     name[end] = '\0';
+    char irq[12] = "", bufferStatus[8], firstLength[8], firstOffset[8],
+         retryStatus[8], retryLength[8], retryOffset[8], payloadStatus[8];
+    if (packet.irqStatus == 0) snprintf(irq, sizeof(irq), "0x%04lX", static_cast<unsigned long>(packet.irq));
+    optionalNumber(bufferStatus, sizeof(bufferStatus), packet.bufferRead, packet.bufferStatus);
+    optionalNumber(firstLength, sizeof(firstLength), packet.bufferRead && packet.bufferStatus == 0, packet.firstLength);
+    optionalNumber(firstOffset, sizeof(firstOffset), packet.bufferRead && packet.bufferStatus == 0, packet.firstOffset);
+    optionalNumber(retryStatus, sizeof(retryStatus), packet.retryRead, packet.retryStatus);
+    optionalNumber(retryLength, sizeof(retryLength), packet.retryRead && packet.retryStatus == 0, packet.retryLength);
+    optionalNumber(retryOffset, sizeof(retryOffset), packet.retryRead && packet.retryStatus == 0, packet.retryOffset);
+    optionalNumber(payloadStatus, sizeof(payloadStatus), packet.payloadRead, packet.payloadStatus);
+    char rssi[16] = "", snr[16] = "";
+    if (std::isfinite(packet.rssi)) snprintf(rssi, sizeof(rssi), "%.1f", packet.rssi);
+    if (std::isfinite(packet.snr)) snprintf(snr, sizeof(snr), "%.2f", packet.snr);
     const int prefix = snprintf(row, MaxRowBytes,
-        "%08lX-%lu,%llu,\"%s\",%.3f,%.2f,%u,4/%u,0x%02X,%u,%.1f,%.2f,%u,",
+        "%08lX-%lu,%llu,\"%s\",%.3f,%.2f,%u,4/%u,0x%02X,%u,%s,%s,%u,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,",
         static_cast<unsigned long>(bootId), static_cast<unsigned long>(session),
         static_cast<unsigned long long>(uptimeMs), name, profile.frequencyMHz,
         profile.bandwidthKHz, unsigned(profile.spreadingFactor), unsigned(profile.codingRate),
-        unsigned(profile.syncWord), unsigned(profile.preamble), packet.rssi, packet.snr,
-        unsigned(packet.length));
-    const size_t payloadBytes = packet.authorized ? packet.length : 0;
+        unsigned(profile.syncWord), unsigned(profile.preamble), rssi, snr,
+        unsigned(packet.length), packet.resultName(), irq, int(packet.irqStatus),
+        bufferStatus, firstLength, firstOffset, retryStatus, retryLength, retryOffset, payloadStatus);
+    const size_t payloadBytes = packet.valid() && packet.authorized ? packet.length : 0;
     if (prefix < 0 || payloadBytes > sizeof(packet.payload) ||
         size_t(prefix) + 2 * payloadBytes + 1 > MaxRowBytes) {
         Serial.println("[LittleFS] Riga CSV oltre il limite del buffer.");
@@ -161,7 +196,7 @@ bool CaptureLog::append(uint64_t uptimeMs, uint32_t bootId, uint32_t session,
     }
     row[length++] = '\n';
 
-    // Una sola append per pacchetto, intestazione inclusa al primo salvataggio.
+    // Una sola append per evento RX, intestazione inclusa al primo salvataggio.
     const size_t bytes = headerLength + length;
     if (total_ - used_ < Config::CsvReserveBytes + bytes) {
         state_ = StorageState::Full;

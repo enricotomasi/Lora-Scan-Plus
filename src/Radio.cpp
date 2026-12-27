@@ -57,29 +57,98 @@ bool Receiver::listenForRssi(float frequencyMHz) {
     return error_ == RADIOLIB_ERR_NONE;
 }
 
+const char* ReceivedPacket::resultName() const {
+    switch (result) {
+    case RxResult::Valid: return "valido";
+    case RxResult::IrqReadError: return "errore_irq_spi";
+    case RxResult::CrcOrHeaderError: return "errore_crc_header";
+    case RxResult::BufferReadError: return "errore_buffer_spi";
+    case RxResult::ZeroLength: return "lunghezza_zero";
+    case RxResult::LengthRecovered: return "lunghezza_recuperata";
+    case RxResult::PayloadReadError: return "errore_lettura_prova";
+    }
+    return "errore_sconosciuto";
+}
+
 bool Receiver::poll(const RadioProfile& profile, ReceivedPacket& packet, bool allowPayloadRead) {
-    // DIO1 resta alto fino alla cancellazione del flag nel chip.
+    // Conserva l'IRQ e il vero stato SPI prima che startReceive cancelli i flag.
     if (!receiving_ || digitalRead(Board::RadioDio1) == LOW) return false;
 
-    const uint32_t irq = radio.getIrqFlags();
-    bool valid = (irq & RADIOLIB_SX126X_IRQ_RX_DONE) &&
-        !(irq & (RADIOLIB_SX126X_IRQ_CRC_ERR | RADIOLIB_SX126X_IRQ_HEADER_ERR));
-    if (valid) {
-        packet.rssi = radio.getRSSI();
-        packet.snr = radio.getSNR();
-        packet.length = radio.getPacketLength();
-        packet.authorized = false;
-        const size_t prefixLength = allowPayloadRead ? authorizedPrefixLength(profile) : 0;
-        if (prefixLength && packet.length >= prefixLength && packet.length <= sizeof(packet.payload)) {
-            const int16_t result = radio.readData(packet.payload, packet.length);
-            valid = result != RADIOLIB_ERR_CRC_MISMATCH;
-            packet.authorized = result == RADIOLIB_ERR_NONE &&
-                memcmp(packet.payload, profile.authorizedPrefix.bytes, prefixLength) == 0;
+    uint8_t irqBytes[2]{};
+    packet.irqStatus = module.SPIreadStream(RADIOLIB_SX126X_CMD_GET_IRQ_STATUS, irqBytes, 2);
+    if (packet.irqStatus != RADIOLIB_ERR_NONE) {
+        packet.result = RxResult::IrqReadError;
+        Serial.printf("[RX] Errore SPI lettura IRQ: %d\n", int(packet.irqStatus));
+        armPacketReceive();
+        return true;
+    }
+    packet.irq = (uint32_t(irqBytes[0]) << 8) | irqBytes[1];
+    // Un semplice errore header/timeout senza RX_DONE non e' un pacchetto completo.
+    if (!(packet.irq & RADIOLIB_SX126X_IRQ_RX_DONE)) {
+        armPacketReceive();
+        return false;
+    }
+
+    // RadioLib 7.1.2 getPacketLength() non espone l'esito SPI. Lo stesso comando
+    // GET_RX_BUFFER_STATUS restituisce lunghezza e puntatore, senza leggere payload.
+    uint8_t status[2]{};
+    packet.bufferRead = true;
+    packet.bufferStatus = module.SPIreadStream(RADIOLIB_SX126X_CMD_GET_RX_BUFFER_STATUS, status, 2);
+    if (packet.bufferStatus == RADIOLIB_ERR_NONE) {
+        packet.firstLength = status[0];
+        packet.firstOffset = status[1];
+        packet.length = packet.firstLength;
+    }
+    if (packet.bufferStatus != RADIOLIB_ERR_NONE || !packet.firstLength) {
+        // Un solo tentativo aggiuntivo; non spacciare un valore recuperato per
+        // una lettura valida e conserva entrambi gli esiti per la diagnosi.
+        packet.retryRead = true;
+        uint8_t retry[2]{};
+        packet.retryStatus = module.SPIreadStream(RADIOLIB_SX126X_CMD_GET_RX_BUFFER_STATUS, retry, 2);
+        if (packet.retryStatus == RADIOLIB_ERR_NONE) {
+            packet.retryLength = retry[0];
+            packet.retryOffset = retry[1];
+            packet.length = packet.retryLength;
         }
     }
 
+    packet.rssi = radio.getRSSI();
+    packet.snr = radio.getSNR();
+
+    if (packet.irq & (RADIOLIB_SX126X_IRQ_CRC_ERR | RADIOLIB_SX126X_IRQ_HEADER_ERR)) {
+        packet.result = RxResult::CrcOrHeaderError;
+    } else if (packet.retryRead && packet.retryStatus == RADIOLIB_ERR_NONE && packet.retryLength) {
+        packet.result = RxResult::LengthRecovered;
+    } else if (packet.bufferStatus != RADIOLIB_ERR_NONE ||
+               (packet.retryRead && packet.retryStatus != RADIOLIB_ERR_NONE)) {
+        packet.result = RxResult::BufferReadError;
+    } else if (!packet.length) {
+        packet.result = RxResult::ZeroLength;
+    } else {
+        packet.result = RxResult::Valid;
+    }
+
+    // Leggi il payload soltanto per una prova esplicitamente autorizzata.
+    const size_t prefixLength = allowPayloadRead && packet.valid() ? authorizedPrefixLength(profile) : 0;
+    if (prefixLength && packet.length >= prefixLength && packet.length <= sizeof(packet.payload)) {
+        packet.payloadRead = true;
+        packet.payloadStatus = radio.readData(packet.payload, packet.length);
+        if (packet.payloadStatus != RADIOLIB_ERR_NONE) {
+            packet.result = RxResult::PayloadReadError;
+        } else {
+            packet.authorized = memcmp(packet.payload, profile.authorizedPrefix.bytes, prefixLength) == 0;
+        }
+    }
+
+    Serial.printf("[RX] %s IRQ=0x%04lX irqSPI=%d bufferSPI=%d len=%u offset=%u",
+                  packet.resultName(), static_cast<unsigned long>(packet.irq),
+                  int(packet.irqStatus), int(packet.bufferStatus),
+                  unsigned(packet.firstLength), unsigned(packet.firstOffset));
+    if (packet.retryRead) Serial.printf(" retrySPI=%d retryLen=%u retryOffset=%u",
+                                       int(packet.retryStatus), unsigned(packet.retryLength), unsigned(packet.retryOffset));
+    Serial.println();
     armPacketReceive();
-    return valid;
+    return true;
 }
 
 float Receiver::instantaneousRssi() {
