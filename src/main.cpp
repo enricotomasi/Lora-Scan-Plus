@@ -3,6 +3,7 @@
 
 #include "Button.h"
 #include "Display.h"
+#include "Version.h"
 #include "Export.h"
 #include "Profiles.h"
 #include "Radio.h"
@@ -345,15 +346,22 @@ void draw(uint32_t now) {
 
 void setup() {
     Serial.begin(115200);
+    Serial.printf("LoRaScanPlus v%s\n", Firmware::Version);
     button.begin();
     pinMode(Board::PacketLed, OUTPUT);
     digitalWrite(Board::PacketLed, LOW);
     screen.begin();
-    battery.begin(millis());
+    screen.splash();
+    const uint32_t splashStartedAt = millis();
+    battery.begin(splashStartedAt);
     logFile.begin();
     web.begin(logFile);
     // Nessuno stack Bluetooth viene inizializzato.
     bootId = esp_random();
+    // La splash copre almeno 1,8 s dell'avvio, incluse le inizializzazioni.
+    // Avvia la ricezione soltanto dopo, cosi' nessun packet event resta in attesa.
+    const uint32_t splashElapsed = millis() - splashStartedAt;
+    if (splashElapsed < Firmware::SplashMs) delay(Firmware::SplashMs - splashElapsed);
     tuneProfile(0);
     startSession();
     lastPressAt = renderedAt = millis();

@@ -1,4 +1,5 @@
 #include "Display.h"
+#include "Version.h"
 
 #include <Wire.h>
 
@@ -61,6 +62,25 @@ void Screen::begin() {
     oled_.begin();
     oled_.setFont(u8g2_font_5x7_tf);
     oled_.clearDisplay();
+}
+
+void Screen::splash() {
+    oled_.clearBuffer();
+    const auto centered = [this](uint8_t baseline, const char* text) {
+        const int width = oled_.getStrWidth(text);
+        oled_.drawStr(width < 128 ? (128 - width) / 2 : 0, baseline, text);
+    };
+    oled_.setFont(u8g2_font_9x15B_tf);
+    centered(22, "LoRaScanPlus");
+    oled_.drawHLine(18, 30, 92);
+    oled_.setFont(u8g2_font_6x10_tf);
+    char version[24];
+    snprintf(version, sizeof(version), "v%s", Firmware::Version);
+    centered(44, version);
+    centered(57, "EU 868 MHz");
+    show();
+    // Ripristina il font originale per tutti i successivi frame operativi.
+    oled_.setFont(u8g2_font_5x7_tf);
 }
 
 void Screen::setSleeping(bool sleeping) {

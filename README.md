@@ -14,7 +14,7 @@
 
 LoRaScanPlus is an experimental firmware project for exploring radio activity in the European 868 MHz band using an ESP32-S3 board with an SX1262 radio. The idea is simple: take the board with you, observe radio activity, collect your own or authorized test packets, and export the results for analysis on a computer. No phone, router or Internet connection is needed while scanning.
 
-**Status:** v0.1 is under development. The features below describe the intended first version; compilation, hardware testing and field validation are still to be completed.
+**Status:** v0.2.0, experimental firmware. The prototype has been built and tested on the Heltec board; field validation is ongoing. The installed firmware version appears on the OLED at every power-on or reset.
 
 ### Hardware and tools
 
@@ -86,11 +86,11 @@ pio run
 pio run -t upload
 ```
 
-If multiple environments are defined, select the appropriate Heltec V3 environment. These commands are provided for manual testing; no successful build or hardware validation is claimed yet.
+If multiple environments are defined, select the appropriate Heltec V3 environment. These commands are provided for manual testing; field validation is ongoing.
 
 ### Scope and limitations
 
-LoRaScanPlus is a receiver, not a Meshtastic or MeshCore node. It does not transmit LoRa packets or decode application protocols in v0.1. The SX1262 listens to one radio configuration at a time, so scanning can miss packets. The RSSI bar graph is a simple activity indicator, not an SDR or a calibrated spectrum analyzer.
+LoRaScanPlus is a receiver, not a Meshtastic or MeshCore node. It does not transmit LoRa packets or decode application protocols. The SX1262 listens to one radio configuration at a time, so scanning can miss packets. The RSSI bar graph is a simple activity indicator, not an SDR or a calibrated spectrum analyzer.
 
 Use packet recording only with your own networks or authorized tests; for other radio signals, limit observation to aggregate activity. Encrypted payloads remain encrypted. The planned Wireshark/PCAPNG conversion will run on a computer, keeping the firmware lightweight.
 
@@ -100,7 +100,7 @@ Use packet recording only with your own networks or authorized tests; for other 
 
 LoRaScanPlus è un firmware sperimentale per Heltec WiFi LoRa 32 V3. Nasce per capire cosa succede nella banda europea degli 868 MHz, confrontare i profili radio e analizzare sul PC i pacchetti delle proprie reti o di prove autorizzate, senza aggiungere hardware e senza usare Internet durante le acquisizioni.
 
-**Stato:** versione 0.1 in sviluppo. Le funzioni elencate sono quelle previste per il primo prototipo; compilazione e collaudo sulla scheda devono ancora essere completati.
+**Stato:** versione 0.2.0, firmware sperimentale. Il prototipo è stato compilato e provato sulla scheda Heltec; le prove sul campo continuano. La versione installata appare sul display a ogni accensione o riavvio.
 
 ### Hardware
 
@@ -147,7 +147,7 @@ Apri il progetto in PlatformIO, verifica l'ambiente Heltec V3 in `platformio.ini
 
 ### Cosa non è
 
-Non è un vero analizzatore di spettro SDR né un nodo Meshtastic. Una sola configurazione radio può essere ascoltata alla volta: durante la scansione qualche pacchetto può sfuggire. Il grafico RSSI indica energia radio, non necessariamente trasmissioni LoRa. La v0.1 non trasmette pacchetti LoRa e non decodifica i protocolli applicativi. Le catture sono riservate alle proprie reti e alle prove autorizzate; per gli altri segnali si osserva solo l'attività aggregata.
+Non è un vero analizzatore di spettro SDR né un nodo Meshtastic. Una sola configurazione radio può essere ascoltata alla volta: durante la scansione qualche pacchetto può sfuggire. Il grafico RSSI indica energia radio, non necessariamente trasmissioni LoRa. Il firmware non trasmette pacchetti LoRa e non decodifica i protocolli applicativi. Le catture sono riservate alle proprie reti e alle prove autorizzate; per gli altri segnali si osserva solo l'attività aggregata.
 
 La conversione CSV → PCAPNG per Wireshark sarà una fase successiva, su PC: niente elaborazioni inutili sull'ESP32.
 

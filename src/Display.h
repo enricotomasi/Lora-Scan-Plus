@@ -22,6 +22,7 @@ private:
 class Screen {
 public:
     void begin();
+    void splash();
     void setSleeping(bool sleeping);
     void startFrame(const char* title, int percent);
     void line(uint8_t row, const char* text);
